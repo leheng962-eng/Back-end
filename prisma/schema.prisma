@@ -1,0 +1,202 @@
+// Database design for the Gym Membership Management System.
+// Every table has a primary key and timestamps; relations are real foreign keys.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum MembershipStatus {
+  ACTIVE     // "expired" is not stored: it is worked out from endDate
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PAID
+  PENDING
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  PROMPTPAY
+}
+
+enum BookingStatus {
+  BOOKED
+  CANCELLED
+  ATTENDED
+}
+
+// Login account. Admins only need this table; members also get a Member row.
+model User {
+  id            Int            @id @default(autoincrement())
+  fullName      String         @map("full_name")
+  email         String         @unique
+  passwordHash  String         @map("password_hash")
+  role          Role           @default(MEMBER)
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  member        Member?
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Member {
+  id          Int            @id @default(autoincrement())
+  userId      Int            @unique @map("user_id")
+  phone       String?
+  gender      String?
+  dateOfBirth DateTime?      @map("date_of_birth") @db.Date
+  address     String?
+  joinedAt    DateTime       @default(now()) @map("joined_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  payments    Payment[]
+  attendance  Attendance[]
+  bookings    ClassBooking[]
+
+  @@map("members")
+}
+
+model Trainer {
+  id        Int            @id @default(autoincrement())
+  fullName  String         @map("full_name")
+  specialty String
+  bio       String?
+  phone     String?
+  photoUrl  String?        @map("photo_url")
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  classes   FitnessClass[]
+
+  @@map("trainers")
+}
+
+model MembershipPlan {
+  id             Int          @id @default(autoincrement())
+  name           String       @unique
+  description    String
+  durationMonths Int          @map("duration_months")
+  price          Decimal      @db.Decimal(10, 2)
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  memberships    Membership[]
+
+  @@map("membership_plans")
+}
+
+model Membership {
+  id        Int              @id @default(autoincrement())
+  memberId  Int              @map("member_id")
+  planId    Int              @map("plan_id")
+  startDate DateTime         @map("start_date") @db.Date
+  endDate   DateTime         @map("end_date") @db.Date
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  member    Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan      MembershipPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments  Payment[]
+
+  @@index([memberId])
+  @@index([endDate])
+  @@map("memberships")
+}
+
+model Payment {
+  id            Int           @id @default(autoincrement())
+  receiptNumber String        @unique @map("receipt_number")
+  memberId      Int           @map("member_id")
+  membershipId  Int?          @map("membership_id")
+  amount        Decimal       @db.Decimal(10, 2)
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  paidAt        DateTime?     @map("paid_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+  // Restrict: financial records must not vanish when a member is deleted.
+  member        Member        @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  membership    Membership?   @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@index([memberId])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+model Attendance {
+  id         Int       @id @default(autoincrement())
+  memberId   Int       @map("member_id")
+  checkInAt  DateTime  @default(now()) @map("check_in_at")
+  checkOutAt DateTime? @map("check_out_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  member     Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([checkInAt])
+  @@map("attendance")
+}
+
+// A weekly repeating class, e.g. "Every Monday at 18:00".
+model FitnessClass {
+  id              Int            @id @default(autoincrement())
+  name            String
+  description     String?
+  trainerId       Int?           @map("trainer_id")
+  dayOfWeek       Int            @map("day_of_week") // 0 = Sunday ... 6 = Saturday
+  startTime       String         @map("start_time") // "HH:mm", gym local time
+  durationMinutes Int            @map("duration_minutes")
+  capacity        Int
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  trainer         Trainer?       @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  bookings        ClassBooking[]
+
+  @@map("fitness_classes")
+}
+
+model ClassBooking {
+  id           Int           @id @default(autoincrement())
+  classId      Int           @map("class_id")
+  memberId     Int           @map("member_id")
+  classDate    DateTime      @map("class_date") @db.Date
+  status       BookingStatus @default(BOOKED)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  fitnessClass FitnessClass  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  member       Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, memberId, classDate]) // no double booking
+  @@map("class_bookings")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  title     String
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("notifications")
+}

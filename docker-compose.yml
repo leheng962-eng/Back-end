@@ -1,0 +1,14 @@
+# Optional: starts PostgreSQL for local development with "docker compose up -d".
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: gym
+      POSTGRES_PASSWORD: gym_dev_password
+      POSTGRES_DB: gym_db
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - gym_data:/var/lib/postgresql/data
+volumes:
+  gym_data:
